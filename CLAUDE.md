@@ -46,6 +46,8 @@ Consequência direta na coleta: cada par cargo×cidade vira **duas consultas por
 
    **Exceção decidida pelo Pedro em 27/10 (achado 41): a página pública da vaga do LinkedIn (`/jobs/view/<id>`) pode ser lida mesmo com o `robots.txt` proibindo** (`User-agent: * / Disallow: /`). Decisão tomada contra a minha recomendação, sabendo do precedente da hiQ (achado 32). Todas as outras condições continuam valendo: GET anônimo, sem cookie e sem conta (restrição 2 intacta); só na coleta; intervalo de 20 s; só o bloco da própria vaga (`posted-time-ago__text`), nunca a lateral (`aside-job-card`). A exceção é só do LinkedIn: o Hays continua fora.
 
+   **Segunda exceção, decidida pelo Pedro em 27/11 (achado 48): a página pública de BUSCA do LinkedIn (`/jobs/search?keywords=…&location=…`)**, também proibida no `robots.txt`. Mesmas condições, mais três: user-agent honesto, com o endereço do site; intervalo de **45 s**, porque a busca raciona mais que `/jobs/view`; e **nunca a API `/jobs-guest/jobs/api/...`** que a página chama para rolar a lista. Essa API é endpoint interno, e é o que a restrição 2 veta: é o caminho do ATS Resume Optimizer (achado 47), e continua fora.
+
 ---
 
 ## A PSE morreu — 22/08/2026
@@ -798,6 +800,27 @@ Cada cartão da listagem traz id, título e data com hora. Agora (`cartoesDaList
 2. ~~Recusar a adaptação que perder seção ou item do CV original.~~ **Feito em 26/11, só para seção:** `exigirSecoes` recusa a adaptação quando o CV tem título de experiência, formação, habilidades, idiomas, certificações ou cursos e a saída vem sem o campo correspondente. Vira `ok = false` com o motivo em `adaptacoes.erro`, e a pessoa vê a falha de resposta. **Item não**, de propósito: o prompt pede 2 a 6 itens, os relevantes primeiro, e cortar item é adaptação. Não vale no chat, onde a pessoa pode pedir para tirar uma seção.
    - **Não medido:** nenhum dos dois rodou numa adaptação real. Os testes usam CVs fictícios. Primeiro risco: o recorte por cargo depende de achar a empresa ou o cargo numa linha do CV, e PDF com colunas pode embaralhar essa ordem. Aí o recorte erra e reverte item bom. Segundo: `adaptacoes.alertas` conta o que sobra DEPOIS da reversão, e quantos itens voltaram não fica gravado.
 3. Programathor, Remotar e Vagas.com.br como candidatas para tech remoto, nosso ponto fraco. Antes: sobreposição com `jobs` (trava 10) e `robots.txt` (restrição 3).
+
+**48. LinkedIn Jobs pela página pública de busca, sem a Serper (27/11).** Pedido do Pedro: reproduzir o jeito do ATS Resume Optimizer. Recusei a API `/jobs-guest/` (endpoint interno, restrição 2). O Pedro abriu a exceção para a página pública (restrição 3). `src/fontes/linkedin-busca.ts`, `LINKEDIN_BUSCA` em `gupy-cache.ts`, etapa nova da coleta diária entre o Greenhouse e o InfoJobs (`--sem-linkedin` desliga).
+
+Sondagem com 22 GETs anônimos. Página de busca da cidade e da busca remota:
+
+| | resultado |
+|---|---|
+| cartões por página | **60**, em todas as consultas que responderam (é o teto: o resto só pela API interna) |
+| user-agent honesto × Chrome | mesmos 60 cartões |
+| empresa no cartão | **60 de 60** em todas (pela Serper, 31% sem — achado 42) |
+| data no cartão (`datetime`, precisão de dia) | **60 de 60**, todas na janela com `f_TPR=r604800` |
+| na família de cargo, por par | Aux. Administrativo/BH 31, Enfermeiro/SP 22, Analista de Dados/SP 37, Vendedor remoto 47, Product Manager remoto 54 |
+| descrição | não vem: para o currículo adaptado, o LinkedIn segue fonte de segunda classe |
+
+- **Sem `geoId`, "Brasil" é ignorado.** `location=Brasil&f_WT=2` devolveu 60 vagas remotas, **todas dos Estados Unidos**. Com `geoId=106057199`, 60 de 60 no Brasil. A busca por cidade pelo texto ("São Paulo, SP, Brasil") veio certa. Por garantia, vaga com país confirmado fora do Brasil é cortada.
+- **O filtro remoto da página não basta para marcar a vaga como remota.** A busca remota de Vendedor trouxe "Vendedor de autos | Taguatinga" (Movida) e "Vendedor(a) - Outlet Premium Imigrantes" (Vivara). Marcada `remoto`, uma vaga dessas entra no feed de toda cidade (achado 44). Regra: o título manda quando diz o modelo; a busca remota só marca `remoto` quando o cartão não tem cidade; com cidade e título mudo, a vaga fica na cidade, com modelo desconhecido. É o erro barato: perde recall do balde remoto, que é onde o produto é mais fraco. O resumo da coleta conta quantas ficaram assim.
+- **A busca raciona mais que `/jobs/view`.** 9 GETs em ~6 min, a 20 s → 429 no nono. Depois de 5 min parado, 12 a 45 s → 429 nos 3 primeiros minutos e 7 seguidos com 200. O bloqueio dura mais de 5 min. Ficou 45 s entre consultas e uma retentativa depois de 2 min no 429. **Não está medido se 45 s aguenta as ~70 consultas de uma madrugada**: a coleta falha alto se o LinkedIn cair na maioria.
+- **A família corta bastante, porque a busca do LinkedIn é frouxa.** 29 de 60 em Aux. Administrativo, 38 de 60 em Enfermeiro. Entre os cortes, "Analista de BI" para Analista de Dados: é o recall do `familia.ts`, igual nas outras fontes.
+- **Sobreposição com a rota da Serper:** mesma `fonte` e mesma URL canônica, então a vaga achada pelas duas é UMA linha de `raw_results`. Linha da Serper ainda não classificada vira linha de `jobs` por esta rota (a "autocura" do achado 40), e o classificador pode gravar outra depois, com outra `dedup_key`. O colapso na exibição (trava 5) segura o sintoma. Não medido.
+- **Não medido:** sobreposição com Gupy e InfoJobs (trava 10), e quanto do feed muda.
+- **Correção minha:** em 26/11 eu disse que nenhuma das nossas exceções inclui user-agent de navegador. Errado: `linkedin-pagina.ts`, a leitura de `/jobs/view`, manda user-agent de Chrome desde 27/10. A busca nova manda o honesto. Trocar o de `/jobs/view` não foi medido.
 
 ---
 

@@ -36,8 +36,8 @@ export const CLASSIFICADOR = 'gupy-api/v1';
  * gravações divergentes produzem feed que filtra diferente por fonte.
  */
 export interface FonteDoCache {
-  fonte: 'ats_gupy' | 'portal_infojobs' | 'ats_greenhouse';
-  origemData: 'gupy_api' | 'metatag' | 'greenhouse_api';
+  fonte: 'ats_gupy' | 'portal_infojobs' | 'ats_greenhouse' | 'linkedin_job';
+  origemData: 'gupy_api' | 'metatag' | 'greenhouse_api' | 'pagina_html';
   classificador: string;
   /** Prefixo de `raw_results.combo_id`, para medir cada rota separada. */
   comboPrefixo: string;
@@ -68,6 +68,21 @@ export const GREENHOUSE: FonteDoCache = {
   classificador: 'greenhouse-api/v1',
   comboPrefixo: 'greenhouse',
   coleta: 'greenhouse',
+};
+
+/**
+ * LinkedIn Jobs pela página pública de busca (`src/fontes/linkedin-busca.ts`,
+ * exceção de 27/11). A fonte é a mesma `linkedin_job` da rota da Serper, e a URL
+ * canônica também: a vaga que as duas rotas acharem vira UMA linha de
+ * `raw_results` (mesmo `url_hash`). A data é do cartão da busca, com precisão de
+ * dia, e por isso `pagina_html`, nunca `metatag`.
+ */
+export const LINKEDIN_BUSCA: FonteDoCache = {
+  fonte: 'linkedin_job',
+  origemData: 'pagina_html',
+  classificador: 'linkedin-busca/v1',
+  comboPrefixo: 'linkedin-busca',
+  coleta: 'linkedin_busca',
 };
 
 export interface ResultadoDaGravacao {
