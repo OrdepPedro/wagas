@@ -6,6 +6,8 @@ Agregador de vagas de emprego. O usuário informa cargo e cidade, e recebe um fe
 
 ⚠️ **Adaptar currículo com IA, sozinho, é commodity** — Teal, Jobscan, Kickresume, LinkedIn Premium, e qualquer um cola vaga + CV no ChatGPT de graça. O defensável é o **encaixe**: vaga certa e CV adaptado no mesmo lugar, sem copiar e colar. Se o feed não for bom, o resto é um wrapper de LLM.
 
+⚠️ **Corrigido em 26/11 (achado 47): o encaixe, sozinho, também não é exclusivo.** O ATS Resume Optimizer (código aberto, gratuito) busca vaga em 9 fontes, inclusive Gupy, InfoJobs e LinkedIn, e adapta o CV no mesmo app. O que ele não alcança é a forma de entrega e o público: é app de desktop com chave de API própria, ou seja, para dev. O que sobra para o wagas é **site sem instalação nem chave, multiusuário, com acervo não-tech e e-mail semanal**. O recorte do Passo 5 (fora da bolha tech) é também o recorte competitivo.
+
 **Duas consequências que mudam o projeto:**
 1. **A descrição completa da vaga virou requisito de fonte.** Sem o corpo da vaga não há o que adaptar. Fonte que só entrega título e snippet (SERP do LinkedIn) passa a ser fonte de segunda classe.
 2. **Currículo é dado pessoal.** LGPD, consentimento e retenção entram no desenho desde o primeiro usuário, não depois.
@@ -771,6 +773,30 @@ Cada cartão da listagem traz id, título e data com hora. Agora (`cartoesDaList
 **E-mail semanal construído (25/11), não ligado.** `src/email/semanal.ts`, `scripts/email-semanal.ts` (`npm run email-semanal -- --seco`), `email-semanal.yml` (segunda, 06h de Brasília), migration `0025_email_semanal.sql` (**aplicada pelo Pedro em 25/11**), convite em `/vagas`, `/email/descadastrar`, e `/ir/<id>?envio=` contando em `cliques_email`. Só conta com e-mail recebe: visitante anônimo é levado a entrar. Não manda e-mail vazio nem dois na mesma semana; teto de 80 por execução, porque o Resend gratuito dá 100/dia e o link mágico sai da mesma conta. **Para ligar:** criar uma API key no Resend (só envio, domínio `wagas.com.br`) e pôr como secret `RESEND_KEY` no repositório, rodar o workflow à mão com `seco` e depois um envio de teste com `--para=`.
 
 **Atrito não resolvido:** quem entra com e-mail vindo de sessão anônima ganha outro usuário, e o perfil (cargo + cidade) fica no anônimo. A pessoa cai na landing e busca de novo. Para dez pessoas recrutadas à mão é tolerável; para conversão orgânica, não.
+
+**47. Um concorrente aberto já faz o encaixe vaga + CV adaptado (26/11).** `github.com/DiegoHaefliger/atsresumeoptimizer`: Java 25/Spring + React, criado em 05/10/2026, v1.1.12, 34 estrelas, ~37 mil linhas de Java e 223 arquivos de teste. Lido o código, não instalado: nada aqui mede a qualidade da adaptação nem o volume das buscas.
+
+| | ATS Resume Optimizer | wagas |
+|---|---|---|
+| entrega | app de desktop (`.msi`/`.dmg`/`.deb`, Postgres embutido, `localhost`), sem certificado: a pessoa passa pelo aviso do SmartScreen | site |
+| IA | chave da própria pessoa (OpenAI, Anthropic, Gemini, Ollama): custo zero para o autor | Groq gratuito, ~1 adaptação/min para o produto inteiro |
+| privacidade | CV não sai do computador, só para o provedor escolhido | CV salvo no Supabase, com consentimento |
+| fontes | Gupy (`portal.gupy.io`, o mesmo do achado 38), InfoJobs, LinkedIn, Vagas.com.br, Programathor, Remotar, Himalayas, Jobicy, GetOnBoard | Gupy, InfoJobs, Greenhouse, LinkedIn via Serper |
+| coleta | sob demanda, do IP da própria pessoa, sem cache compartilhado | coleta popula o cache; o usuário lê o cache |
+| resultado | "sugestão" com nota de aderência às preferências (salário, modelo, local, empresas), aprovada uma a uma | feed por cargo × cidade, regra de família |
+| escopo | nota de ATS em 7 dimensões, ortografia, carta, perguntas de entrevista, processo seletivo com Google Agenda, análise do perfil do LinkedIn, chat | feed + CV adaptado |
+| licença | PolyForm Noncommercial: proíbe uso em produto pago | — |
+
+- **O LinkedIn é lido de um jeito que as nossas restrições vetam.** `/jobs-guest/jobs/api/seeMoreJobPostings/search` e `/jobs-guest/jobs/api/jobPosting/{id}`: endpoint interno, sem login, user-agent de Chrome falsificado, 2–5 s entre requisições (a nossa exceção é a página pública, a 20 s). Num app de um usuário o risco se espalha pelos IPs de cada pessoa; num serviço central como o nosso, ficaria concentrado.
+- **Coleta no request faz sentido para ele e não para nós.** Sem "dez usuários pedindo o mesmo par", a regra crítica não tem o que proteger. É o desenho que ela proíbe aqui.
+- **As travas da reescrita corrigem, as nossas avisam.** `RewriteGuardRails`: termo técnico sem lastro derruba a frase ou devolve o bullet original mais próximo (`FabricatedTermGuard`); o termo precisa estar no trecho DAQUELE cargo, não em qualquer parte do CV (`EntryGroundingGuard`); a reescrita falha se a IA apagou bullets ou a seção de projetos. Essa última pegaria o JSON válido sem formação nem habilidades de 03/11.
+- **E deixam passar o que o nosso alerta pega.** O vocabulário são 12 termos técnicos fixos mais as palavras-chave que o LLM extraiu da vaga. Acréscimo em prosa ("coordenando logística") passa. Não há equivalente ao `corrigirNomes`: o próprio código diz que checar empresa ou cargo "dá falso positivo demais".
+- **O espaço está mais cheio do que se supunha.** O autor também estudou o freehire (`docs/pesquisa-freehire.md`): código aberto, ~4,9 milhões de vagas direto dos ATS, 97 canais de Telegram, adaptação de CV sem invenção.
+
+**Ideias que valem para o wagas, sem copiar código (licença):**
+1. Quando a IA acrescentar algo sem lastro, voltar ao item original em vez de só alertar, com o grounding por cargo.
+2. Recusar a adaptação que perder seção ou item do CV original.
+3. Programathor, Remotar e Vagas.com.br como candidatas para tech remoto, nosso ponto fraco. Antes: sobreposição com `jobs` (trava 10) e `robots.txt` (restrição 3).
 
 ---
 
