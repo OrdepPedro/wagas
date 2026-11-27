@@ -69,6 +69,8 @@ export async function corpoDaAdaptacao(userId: string, a: Adaptacao & { cargo: s
     resultado: a.resultado,
     alertas: a.alertas,
     corrigidos: a.corrigidos,
+    revertidos: a.revertidos,
+    retirados: a.retirados,
     conversa: a.conversa,
     versao: a.versao,
     confirmada: a.confirmada,

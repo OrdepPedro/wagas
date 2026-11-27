@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 
 import {
   corrigirNomes,
+  exigirSecoes,
   hashDoCurriculo,
   interpretarResposta,
   montarPrompt,
@@ -10,6 +11,7 @@ import {
   RespostaInvalida,
   vagaAdaptavel,
   verificarFidelidade,
+  voltarAoOriginal,
   type CurriculoAdaptado,
 } from '../src/curriculo/adaptar.ts';
 
@@ -168,5 +170,101 @@ describe('corrigirNomes', () => {
 
   it('corrige cargo também', () => {
     assert.equal(corrigirNomes(cv, com('Loja Azul', 'Analista de Marketng')).adaptado.experiencias[0]!.cargo, 'Analista de Marketing');
+  });
+});
+
+describe('voltarAoOriginal', () => {
+  const cv = `Maria Souza
+EXPERIÊNCIA
+Analista de Marketing — Loja Azul (2021–2024)
+• Gerencio verba de mídia paga (Google Ads e Meta Ads) de R$ 40 mil/mês.
+• Cuidei das redes sociais (Instagram e Facebook) e do
+calendário editorial.
+Assistente de Marketing — Padaria Trigo Bom (2019–2021)
+• Montei relatórios semanais de vendas no Excel e Power BI.
+FERRAMENTAS
+Google Analytics, Tableau, Excel`;
+  const exp = (empresa: string, itens: string[], cargo = 'Analista de Marketing') =>
+    ({ cargo, empresa, periodo: '', itens });
+
+  it('item com atividade inventada volta à frase do CV — o caso real de 03/11', () => {
+    const r = voltarAoOriginal(cv, adaptado({ experiencias: [exp('Loja Azul', [
+      'Gerencio verba de mídia paga (Google Ads e Meta Ads) de R$ 40 mil/mês, monitorando ROI e ajustando investimentos conforme desempenho',
+    ])] }));
+    assert.deepEqual(r.adaptado.experiencias[0]!.itens, ['Gerencio verba de mídia paga (Google Ads e Meta Ads) de R$ 40 mil/mês.']);
+    assert.equal(r.revertidos, 1);
+    assert.deepEqual(verificarFidelidade(cv, r.adaptado), []);
+  });
+
+  it('reescrita fiel fica como está', () => {
+    const itens = ['Gerenciei verba de mídia paga de R$ 40 mil/mês no Google Ads e Meta Ads.', 'Cuidei das redes sociais e do calendário editorial.'];
+    const r = voltarAoOriginal(cv, adaptado({ experiencias: [exp('Loja Azul', itens)] }));
+    assert.deepEqual(r.adaptado.experiencias[0]!.itens, itens);
+    assert.equal(r.revertidos + r.retirados, 0);
+  });
+
+  it('fato de um cargo levado para outro volta, mesmo estando no CV', () => {
+    // "relatórios semanais de vendas no Excel e Power BI" é da Padaria, não da Loja Azul.
+    const r = voltarAoOriginal(cv, adaptado({ experiencias: [
+      exp('Loja Azul', ['Cuidei das redes sociais e montei relatórios semanais de vendas no Power BI.']),
+      exp('Padaria Trigo Bom', ['Montei relatórios semanais de vendas no Excel e Power BI.'], 'Assistente de Marketing'),
+    ] }));
+    assert.deepEqual(r.adaptado.experiencias[0]!.itens, ['Cuidei das redes sociais (Instagram e Facebook) e do calendário editorial.']);
+    assert.deepEqual(r.adaptado.experiencias[1]!.itens, ['Montei relatórios semanais de vendas no Excel e Power BI.']);
+  });
+
+  it('a seção de ferramentas no fim do CV não conta como do último cargo', () => {
+    const r = voltarAoOriginal(cv, adaptado({ experiencias: [exp('Padaria Trigo Bom', [
+      'Montei relatórios semanais de vendas e dashboards no Tableau com Google Analytics.',
+    ], 'Assistente de Marketing')] }));
+    assert.deepEqual(r.adaptado.experiencias[0]!.itens, ['Montei relatórios semanais de vendas no Excel e Power BI.']);
+  });
+
+  it('item sem nada em comum com o cargo sai, e não duplica linha já usada', () => {
+    const r = voltarAoOriginal(cv, adaptado({ experiencias: [exp('Loja Azul', [
+      'Gerencio verba de mídia paga (Google Ads e Meta Ads) de R$ 40 mil/mês.',
+      'Coordenei logística internacional, importação e auditoria tributária.',
+    ])] }));
+    assert.deepEqual(r.adaptado.experiencias[0]!.itens, ['Gerencio verba de mídia paga (Google Ads e Meta Ads) de R$ 40 mil/mês.']);
+    assert.equal(r.retirados, 1);
+  });
+
+  it('o que a pessoa afirmou no chat vale para qualquer cargo', () => {
+    const item = 'Coordenei logística internacional, importação e auditoria tributária.';
+    const r = voltarAoOriginal(cv, adaptado({ experiencias: [exp('Loja Azul', [item])] }), [
+      'acrescenta que coordenei logística internacional, importação e auditoria tributária',
+    ]);
+    assert.deepEqual(r.adaptado.experiencias[0]!.itens, [item]);
+  });
+
+  it('experiência que não acha no CV cai na conferência pelo CV inteiro', () => {
+    const r = voltarAoOriginal(cv, adaptado({ experiencias: [exp('', ['Montei relatórios semanais de vendas no Power BI.'], 'Analista')] }));
+    assert.equal(r.revertidos + r.retirados, 0);
+  });
+});
+
+describe('exigirSecoes', () => {
+  const cv = `Maria Souza
+EXPERIÊNCIA PROFISSIONAL
+Analista — Loja Azul (2021–2024)
+FORMAÇÃO ACADÊMICA
+Publicidade, UFMG
+Habilidades: Excel, RD Station
+Idiomas
+Inglês intermediário`;
+
+  it('recusa a adaptação que perdeu formação e habilidades — o JSON válido e cortado de 03/11', () => {
+    assert.throws(() => exigirSecoes(cv, adaptado({ habilidades: [], formacao: [] })), /seção formação/);
+    assert.throws(() => exigirSecoes(cv, adaptado({ idiomas: [] })), /seção idiomas/);
+    assert.throws(() => exigirSecoes(cv, adaptado({ idiomas: ['Inglês'], habilidades: [] })), RespostaInvalida);
+  });
+
+  it('aceita a adaptação completa, e não cobra seção que o CV não tem', () => {
+    assert.doesNotThrow(() => exigirSecoes(cv, adaptado({ idiomas: ['Inglês intermediário'] })));
+    assert.doesNotThrow(() => exigirSecoes('Maria\nAnalista — Loja Azul\nCuidei das redes sociais.', adaptado({ formacao: [], habilidades: [] })));
+  });
+
+  it('frase que só começa com a palavra não é título de seção', () => {
+    assert.doesNotThrow(() => exigirSecoes('Formação continuada em vendas pela empresa.', adaptado({ formacao: [] })));
   });
 });

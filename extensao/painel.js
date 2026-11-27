@@ -382,6 +382,21 @@ function resultado(dados, foco) {
     p.hidden = false;
   }
 
+  // Site anterior a 26/11 não manda os campos: `?? 0` mantém o painel funcionando.
+  const revertidos = dados.revertidos ?? 0;
+  const retirados = dados.retirados ?? 0;
+  if (revertidos + retirados > 0) {
+    const p = document.getElementById('revertidos');
+    const n = revertidos + retirados;
+    const feito = retirados === 0
+      ? 'Voltei esses itens para a frase do seu currículo.'
+      : revertidos === 0
+        ? 'Tirei esses itens.'
+        : 'Voltei para a frase do seu currículo o que tinha correspondente, e tirei o resto.';
+    p.textContent = `A IA acrescentou a ${n === 1 ? 'um item' : `${n} itens`} de experiência algo que o seu currículo não diz naquele cargo. ${feito} Se o que ela escreveu é verdade, diga no chat ou edite à mão.`;
+    p.hidden = false;
+  }
+
   const form = document.getElementById('form-ajuste');
   const erroAjuste = document.getElementById('erro-ajuste');
   const enviar = document.getElementById('enviar-ajuste');

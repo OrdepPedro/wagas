@@ -794,8 +794,9 @@ Cada cartão da listagem traz id, título e data com hora. Agora (`cartoesDaList
 - **O espaço está mais cheio do que se supunha.** O autor também estudou o freehire (`docs/pesquisa-freehire.md`): código aberto, ~4,9 milhões de vagas direto dos ATS, 97 canais de Telegram, adaptação de CV sem invenção.
 
 **Ideias que valem para o wagas, sem copiar código (licença):**
-1. Quando a IA acrescentar algo sem lastro, voltar ao item original em vez de só alertar, com o grounding por cargo.
-2. Recusar a adaptação que perder seção ou item do CV original.
+1. ~~Quando a IA acrescentar algo sem lastro, voltar ao item original em vez de só alertar, com o grounding por cargo.~~ **Feito em 26/11:** `voltarAoOriginal` em `src/curriculo/adaptar.ts`. Item com 3+ palavras que o trecho DAQUELE cargo no CV não sustenta vira a linha do CV mais parecida; sem linha parecida, sai. O trecho vai da linha que cita a empresa (ou o cargo) até a próxima experiência ou o próximo título de seção, então "Ferramentas" no fim do CV não conta como do último cargo. O que a pessoa disse no chat ou editou à mão vale para qualquer cargo. Roda na gravação, no chat e na leitura (adaptação antiga sai corrigida, como o `corrigirNomes`), e a tela e o painel da extensão dizem quantos itens voltaram ou saíram.
+2. ~~Recusar a adaptação que perder seção ou item do CV original.~~ **Feito em 26/11, só para seção:** `exigirSecoes` recusa a adaptação quando o CV tem título de experiência, formação, habilidades, idiomas, certificações ou cursos e a saída vem sem o campo correspondente. Vira `ok = false` com o motivo em `adaptacoes.erro`, e a pessoa vê a falha de resposta. **Item não**, de propósito: o prompt pede 2 a 6 itens, os relevantes primeiro, e cortar item é adaptação. Não vale no chat, onde a pessoa pode pedir para tirar uma seção.
+   - **Não medido:** nenhum dos dois rodou numa adaptação real. Os testes usam CVs fictícios. Primeiro risco: o recorte por cargo depende de achar a empresa ou o cargo numa linha do CV, e PDF com colunas pode embaralhar essa ordem. Aí o recorte erra e reverte item bom. Segundo: `adaptacoes.alertas` conta o que sobra DEPOIS da reversão, e quantos itens voltaram não fica gravado.
 3. Programathor, Remotar e Vagas.com.br como candidatas para tech remoto, nosso ponto fraco. Antes: sobreposição com `jobs` (trava 10) e `robots.txt` (restrição 3).
 
 ---
