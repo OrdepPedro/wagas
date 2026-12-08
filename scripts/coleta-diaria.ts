@@ -1,4 +1,4 @@
-// Coleta diária: Gupy + Greenhouse + InfoJobs para a pré-carga e a demanda real.
+// Coleta diária: Gupy + Greenhouse + LinkedIn + InfoJobs para a pré-carga e a demanda real.
 //
 // A janela de 7 dias só existe com coleta contínua. Sem ela, em 21/10 o feed
 // servia 79 de 373 linhas — o resto tinha expirado porque nada coletava.
@@ -6,6 +6,7 @@
 //   npm run diaria                 # roda tudo
 //   npm run diaria -- --seco       # monta a lista e mede, sem gravar
 //   npm run diaria -- --so-gupy    # pula o InfoJobs (rápido, para testar)
+//   npm run diaria -- --sem-linkedin  # pula a busca pública do LinkedIn
 //
 // O Greenhouse não entra nos pares: baixa o quadro inteiro de cada empresa da
 // lista (`src/config/greenhouse.ts`), uma requisição por quadro, e o feed filtra.
@@ -18,7 +19,8 @@
 // erro e o Actions avisa por e-mail. É o teste de saúde que faltou quando a
 // Gupy ficou semanas em 404 sem ninguém saber (achado 38).
 //
-// Serper NÃO entra aqui: o crédito é finito (trava 9).
+// Serper NÃO entra aqui: o crédito é finito (trava 9). O LinkedIn entra pela
+// página pública de busca (exceção de 27/11), uma requisição a cada 20 s.
 
 import { carregarConfigClassificador } from '../src/config/env.ts';
 import { SupabaseRest } from '../src/db/supabase.ts';
@@ -26,7 +28,8 @@ import { CARGOS_PRE_CARGA, CIDADES_PRE_CARGA } from '../src/config/pre-carga.ts'
 import { montarPares, ufMaisFrequente, type BuscaRegistrada } from '../src/coleta/pares.ts';
 import { buscarNaGupy, vagaFechadaNaGupy } from '../src/fontes/gupy.ts';
 import { buscarNoInfojobs } from '../src/fontes/infojobs.ts';
-import { GUPY, INFOJOBS, gravarNoCache, idsConhecidosDoInfojobs, registrarColeta, ultimaColeta } from '../src/fontes/gupy-cache.ts';
+import { buscarNoLinkedin, ESPERA_APOS_429_MS, INTERVALO_MS as INTERVALO_LINKEDIN_MS } from '../src/fontes/linkedin-busca.ts';
+import { GUPY, INFOJOBS, LINKEDIN_BUSCA, gravarNoCache, idsConhecidosDoInfojobs, registrarColeta, ultimaColeta } from '../src/fontes/gupy-cache.ts';
 import { coletarGreenhouse, type PlacarGreenhouse } from '../src/coleta/greenhouse.ts';
 import { MAX_SUGERIDOS_NA_COLETA, cargosDaColeta } from '../src/cargos/abrangidos.ts';
 import { decidirEncerramentos, type ConsultaDoDia, type VagaVerificavel } from '../src/coleta/encerramento.ts';
@@ -34,6 +37,7 @@ import { decidirEncerramentos, type ConsultaDoDia, type VagaVerificavel } from '
 const args = process.argv.slice(2);
 const seco = args.includes('--seco');
 const soGupy = args.includes('--so-gupy');
+const semLinkedin = args.includes('--sem-linkedin');
 const orcamentoMin = Number(process.env.ORCAMENTO_MINUTOS ?? 300);
 const inicio = Date.now();
 const minutos = () => Math.round((Date.now() - inicio) / 60000);
@@ -97,7 +101,11 @@ const daDemanda = pares.filter((p) => p.origem === 'demanda').length;
 console.log(`${pares.length} pares (${daDemanda} de demanda, ${pares.length - daDemanda} de pré-carga)${seco ? ' — SECO, sem gravar' : ''}`);
 
 // --- Gupy: cidade de cada par + remoto do Brasil uma vez por cargo ----------
-const placar = { gupy: { ok: 0, falhou: 0, gravadas: 0 }, infojobs: { ok: 0, falhou: 0, gravadas: 0, pulados: 0 } };
+const placar = {
+  gupy: { ok: 0, falhou: 0, gravadas: 0 },
+  linkedin: { ok: 0, falhou: 0, gravadas: 0, pulados: 0 },
+  infojobs: { ok: 0, falhou: 0, gravadas: 0, pulados: 0 },
+};
 
 const consultasGupy = [
   ...pares.map((p) => ({ cargo: p.cargo, cidade: p.cidade as string | null, soRemoto: false })),
@@ -238,6 +246,55 @@ try {
   console.error(`Greenhouse falhou: ${erroGreenhouse}`);
 }
 
+// --- LinkedIn: página pública de busca, 45 s entre requisições --------------
+// Remoto de cada cargo PRIMEIRO: a busca por cidade também traz vaga remota, e
+// a que entra antes fica com o modelo. Assim a remota sai marcada `remoto`, e a
+// busca da cidade a encontra já no banco. Pulado com --so-gupy, como o InfoJobs.
+if (!soGupy && !semLinkedin) {
+  const li = { vistos: 0, saturadas: 0, familia: 0, data: 0, local: 0, remotoNaoConfirmado: 0, limitadas: 0, motivos: new Set<string>() };
+  const consultasLinkedin = [
+    ...[...new Map(pares.map((p) => [p.cargo.toLowerCase(), p.cargo])).values()].map((cargo) => ({ cargo, cidade: null as string | null, uf: null as string | null, soRemoto: true })),
+    ...pares.map((p) => ({ cargo: p.cargo, cidade: p.cidade as string | null, uf: p.uf, soRemoto: false })),
+  ];
+  let primeira = true;
+  for (const c of consultasLinkedin) {
+    if (bancoFora()) { console.error('Três gravações seguidas falharam; o LinkedIn para aqui'); break; }
+    if (minutos() >= orcamentoMin) { console.log(`Orçamento de ${orcamentoMin} min esgotado no LinkedIn`); break; }
+    if (!seco) {
+      const anterior = await ultimaColeta(db, c.cargo, c.cidade, c.soRemoto, LINKEDIN_BUSCA);
+      if (anterior && Date.now() - anterior.getTime() < 20 * 3600 * 1000) { placar.linkedin.pulados++; continue; }
+    }
+    if (!primeira) await new Promise((ok) => setTimeout(ok, INTERVALO_LINKEDIN_MS));
+    primeira = false;
+    const pedido = { cargo: c.cargo, cidade: c.cidade, uf: c.uf, soRemoto: c.soRemoto };
+    let r = await buscarNoLinkedin(pedido, agora);
+    if (r.limitado) {
+      li.limitadas++;
+      await new Promise((ok) => setTimeout(ok, ESPERA_APOS_429_MS));
+      r = await buscarNoLinkedin(pedido, agora);
+    }
+    if (r.falhou) { placar.linkedin.falhou++; li.motivos.add(r.motivo ?? '?'); continue; }
+    placar.linkedin.ok++;
+    li.vistos += r.vistos;
+    li.familia += r.cortadasPorFamilia;
+    li.data += r.cortadasPorData;
+    li.local += r.cortadasPorLocal;
+    li.remotoNaoConfirmado += r.remotoNaoConfirmado;
+    if (r.saturou) li.saturadas++;
+    if (seco) { placar.linkedin.gravadas += r.vagas.length; continue; }
+    const gravadas = await gravarPar(`LinkedIn ${c.cargo} / ${c.cidade ?? 'remoto'}`, async () => {
+      const g = await gravarNoCache(db, r.vagas, { cargoBusca: c.cargo, cidadeBusca: c.cidade, soRemoto: c.soRemoto }, LINKEDIN_BUSCA);
+      await registrarColeta(db, c.cargo, c.cidade, c.soRemoto, r.vistos, g.vagasGravadas, LINKEDIN_BUSCA);
+      return g.vagasGravadas;
+    });
+    placar.linkedin.gravadas += gravadas ?? 0;
+  }
+  console.log(`LinkedIn: ${placar.linkedin.ok} ok, ${placar.linkedin.falhou} falharam, ${placar.linkedin.pulados} pulados, ${placar.linkedin.gravadas} vagas ${seco ? 'na família (seco)' : 'novas'} — ${minutos()} min`);
+  console.log(`  ${li.vistos} cartões: ${li.familia} cortados por família, ${li.data} por data, ${li.local} fora do Brasil; ${li.remotoNaoConfirmado} da busca remota ficaram na cidade, sem "remoto" confirmado; ${li.saturadas} consultas com a página cheia (havia mais)`);
+  if (li.limitadas) console.log(`  ${li.limitadas} consultas tomaram 429 e foram repetidas depois de ${ESPERA_APOS_429_MS / 1000} s`);
+  if (li.motivos.size) console.log(`  falhas: ${[...li.motivos].join(' | ')}`);
+}
+
 // --- InfoJobs: por par, dentro do orçamento de tempo -------------------------
 if (!soGupy) {
   // Vaga já em `jobs` não tem a página aberta de novo, e o que esta execução lê
@@ -285,6 +342,7 @@ const problemas = [
   doente(placar.gupy.ok, placar.gupy.falhou) && `Gupy falhou em ${placar.gupy.falhou} de ${placar.gupy.ok + placar.gupy.falhou} consultas`,
   erroGreenhouse && `Greenhouse: ${erroGreenhouse}`,
   greenhouse && doente(greenhouse.ok, greenhouse.falhou) && `Greenhouse falhou em ${greenhouse.falhou} de ${greenhouse.ok + greenhouse.falhou} quadros`,
+  !soGupy && !semLinkedin && doente(placar.linkedin.ok, placar.linkedin.falhou) && `LinkedIn falhou em ${placar.linkedin.falhou} de ${placar.linkedin.ok + placar.linkedin.falhou} consultas`,
   !soGupy && doente(placar.infojobs.ok, placar.infojobs.falhou) && `InfoJobs falhou em ${placar.infojobs.falhou} de ${placar.infojobs.ok + placar.infojobs.falhou} pares`,
   falhasDeGravacao > 0 && `Banco: ${falhasDeGravacao} gravações falharam mesmo repetindo${bancoFora() ? ' (parou por três seguidas)' : ''}. Última: ${ultimoErroDeGravacao}`,
 ].filter(Boolean);

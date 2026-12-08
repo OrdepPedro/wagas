@@ -79,6 +79,19 @@ function Resultado({
         </p>
       ) : null}
 
+      {adaptacao.revertidos + adaptacao.retirados > 0 ? (
+        <p className="fraco">
+          A IA acrescentou a {adaptacao.revertidos + adaptacao.retirados === 1 ? 'um item' : `${adaptacao.revertidos + adaptacao.retirados} itens`} de
+          experiência algo que o seu currículo não diz naquele cargo.{' '}
+          {adaptacao.retirados === 0
+            ? 'Voltei esses itens para a frase do seu currículo.'
+            : adaptacao.revertidos === 0
+              ? 'Tirei esses itens.'
+              : 'Voltei para a frase do seu currículo o que tinha correspondente, e tirei o resto.'}{' '}
+          Se o que ela escreveu é verdade, diga no chat ou edite à mão.
+        </p>
+      ) : null}
+
       {alertas.length > 0 ? (
         <div className="caixa aviso" style={{ marginBottom: 20 }}>
           <p>

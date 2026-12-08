@@ -6,6 +6,8 @@ Agregador de vagas de emprego. O usuário informa cargo e cidade, e recebe um fe
 
 ⚠️ **Adaptar currículo com IA, sozinho, é commodity** — Teal, Jobscan, Kickresume, LinkedIn Premium, e qualquer um cola vaga + CV no ChatGPT de graça. O defensável é o **encaixe**: vaga certa e CV adaptado no mesmo lugar, sem copiar e colar. Se o feed não for bom, o resto é um wrapper de LLM.
 
+⚠️ **Corrigido em 26/11 (achado 47): o encaixe, sozinho, também não é exclusivo.** O ATS Resume Optimizer (código aberto, gratuito) busca vaga em 9 fontes, inclusive Gupy, InfoJobs e LinkedIn, e adapta o CV no mesmo app. O que ele não alcança é a forma de entrega e o público: é app de desktop com chave de API própria, ou seja, para dev. O que sobra para o wagas é **site sem instalação nem chave, multiusuário, com acervo não-tech e e-mail semanal**. O recorte do Passo 5 (fora da bolha tech) é também o recorte competitivo.
+
 **Duas consequências que mudam o projeto:**
 1. **A descrição completa da vaga virou requisito de fonte.** Sem o corpo da vaga não há o que adaptar. Fonte que só entrega título e snippet (SERP do LinkedIn) passa a ser fonte de segunda classe.
 2. **Currículo é dado pessoal.** LGPD, consentimento e retenção entram no desenho desde o primeiro usuário, não depois.
@@ -43,6 +45,8 @@ Consequência direta na coleta: cada par cargo×cidade vira **duas consultas por
    **Exceção decidida pelo Pedro em 22/10 (achado 39):** quando a página não publica `JobPosting`, vale ler o HTML **do bloco da própria vaga**, delimitado por um marcador fixo antes da lateral de outras vagas (no InfoJobs, `id="divSimilarVacancies"`). Sem o marcador, a página é recusada. A data lida assim só tem precisão de dia e é gravada com origem `pagina_html`, nunca `metatag`.
 
    **Exceção decidida pelo Pedro em 27/10 (achado 41): a página pública da vaga do LinkedIn (`/jobs/view/<id>`) pode ser lida mesmo com o `robots.txt` proibindo** (`User-agent: * / Disallow: /`). Decisão tomada contra a minha recomendação, sabendo do precedente da hiQ (achado 32). Todas as outras condições continuam valendo: GET anônimo, sem cookie e sem conta (restrição 2 intacta); só na coleta; intervalo de 20 s; só o bloco da própria vaga (`posted-time-ago__text`), nunca a lateral (`aside-job-card`). A exceção é só do LinkedIn: o Hays continua fora.
+
+   **Segunda exceção, decidida pelo Pedro em 27/11 (achado 48): a página pública de BUSCA do LinkedIn (`/jobs/search?keywords=…&location=…`)**, também proibida no `robots.txt`. Mesmas condições, mais três: user-agent honesto, com o endereço do site; intervalo de **45 s**, porque a busca raciona mais que `/jobs/view`; e **nunca a API `/jobs-guest/jobs/api/...`** que a página chama para rolar a lista. Essa API é endpoint interno, e é o que a restrição 2 veta: é o caminho do ATS Resume Optimizer (achado 47), e continua fora.
 
 ---
 
@@ -777,6 +781,52 @@ Cada cartão da listagem traz id, título e data com hora. Agora (`cartoesDaList
 **Migrations conferidas em 26/11: as 28 estão aplicadas, de `0001` a `0026`.** Conferido pelo catálogo do PostgREST (tabelas, views, colunas e funções), por linhas gravadas com os valores que as `check` novas abrem (`portal_infojobs`, `ats_greenhouse`, `pagina_html`) e pelo comportamento com a chave pública: `demanda_descoberta` recusa (0019) e `jobs` responde sem login (0021). **Única coisa que o PostgREST não mostra:** o estado final das policies de `adaptacoes` (0019/0020). O esperado em `pg_policies` são só `adaptacoes_dono_le` (select) e `adaptacoes_dono_grava` (insert); update ou delete ali deixa a pessoa zerar o próprio teto diário.
 
 **Atrito não resolvido:** quem entra com e-mail vindo de sessão anônima ganha outro usuário, e o perfil (cargo + cidade) fica no anônimo. A pessoa cai na landing e busca de novo. Para dez pessoas recrutadas à mão é tolerável; para conversão orgânica, não.
+
+**47. Um concorrente aberto já faz o encaixe vaga + CV adaptado (26/11).** `github.com/DiegoHaefliger/atsresumeoptimizer`: Java 25/Spring + React, criado em 05/10/2026, v1.1.12, 34 estrelas, ~37 mil linhas de Java e 223 arquivos de teste. Lido o código, não instalado: nada aqui mede a qualidade da adaptação nem o volume das buscas.
+
+| | ATS Resume Optimizer | wagas |
+|---|---|---|
+| entrega | app de desktop (`.msi`/`.dmg`/`.deb`, Postgres embutido, `localhost`), sem certificado: a pessoa passa pelo aviso do SmartScreen | site |
+| IA | chave da própria pessoa (OpenAI, Anthropic, Gemini, Ollama): custo zero para o autor | Groq gratuito, ~1 adaptação/min para o produto inteiro |
+| privacidade | CV não sai do computador, só para o provedor escolhido | CV salvo no Supabase, com consentimento |
+| fontes | Gupy (`portal.gupy.io`, o mesmo do achado 38), InfoJobs, LinkedIn, Vagas.com.br, Programathor, Remotar, Himalayas, Jobicy, GetOnBoard | Gupy, InfoJobs, Greenhouse, LinkedIn via Serper |
+| coleta | sob demanda, do IP da própria pessoa, sem cache compartilhado | coleta popula o cache; o usuário lê o cache |
+| resultado | "sugestão" com nota de aderência às preferências (salário, modelo, local, empresas), aprovada uma a uma | feed por cargo × cidade, regra de família |
+| escopo | nota de ATS em 7 dimensões, ortografia, carta, perguntas de entrevista, processo seletivo com Google Agenda, análise do perfil do LinkedIn, chat | feed + CV adaptado |
+| licença | PolyForm Noncommercial: proíbe uso em produto pago | — |
+
+- **O LinkedIn é lido de um jeito que as nossas restrições vetam.** `/jobs-guest/jobs/api/seeMoreJobPostings/search` e `/jobs-guest/jobs/api/jobPosting/{id}`: endpoint interno, sem login, user-agent de Chrome falsificado, 2–5 s entre requisições (a nossa exceção é a página pública, a 20 s). Num app de um usuário o risco se espalha pelos IPs de cada pessoa; num serviço central como o nosso, ficaria concentrado.
+- **Coleta no request faz sentido para ele e não para nós.** Sem "dez usuários pedindo o mesmo par", a regra crítica não tem o que proteger. É o desenho que ela proíbe aqui.
+- **As travas da reescrita corrigem, as nossas avisam.** `RewriteGuardRails`: termo técnico sem lastro derruba a frase ou devolve o bullet original mais próximo (`FabricatedTermGuard`); o termo precisa estar no trecho DAQUELE cargo, não em qualquer parte do CV (`EntryGroundingGuard`); a reescrita falha se a IA apagou bullets ou a seção de projetos. Essa última pegaria o JSON válido sem formação nem habilidades de 03/11.
+- **E deixam passar o que o nosso alerta pega.** O vocabulário são 12 termos técnicos fixos mais as palavras-chave que o LLM extraiu da vaga. Acréscimo em prosa ("coordenando logística") passa. Não há equivalente ao `corrigirNomes`: o próprio código diz que checar empresa ou cargo "dá falso positivo demais".
+- **O espaço está mais cheio do que se supunha.** O autor também estudou o freehire (`docs/pesquisa-freehire.md`): código aberto, ~4,9 milhões de vagas direto dos ATS, 97 canais de Telegram, adaptação de CV sem invenção.
+
+**Ideias que valem para o wagas, sem copiar código (licença):**
+1. ~~Quando a IA acrescentar algo sem lastro, voltar ao item original em vez de só alertar, com o grounding por cargo.~~ **Feito em 26/11:** `voltarAoOriginal` em `src/curriculo/adaptar.ts`. Item com 3+ palavras que o trecho DAQUELE cargo no CV não sustenta vira a linha do CV mais parecida; sem linha parecida, sai. O trecho vai da linha que cita a empresa (ou o cargo) até a próxima experiência ou o próximo título de seção, então "Ferramentas" no fim do CV não conta como do último cargo. O que a pessoa disse no chat ou editou à mão vale para qualquer cargo. Roda na gravação, no chat e na leitura (adaptação antiga sai corrigida, como o `corrigirNomes`), e a tela e o painel da extensão dizem quantos itens voltaram ou saíram.
+2. ~~Recusar a adaptação que perder seção ou item do CV original.~~ **Feito em 26/11, só para seção:** `exigirSecoes` recusa a adaptação quando o CV tem título de experiência, formação, habilidades, idiomas, certificações ou cursos e a saída vem sem o campo correspondente. Vira `ok = false` com o motivo em `adaptacoes.erro`, e a pessoa vê a falha de resposta. **Item não**, de propósito: o prompt pede 2 a 6 itens, os relevantes primeiro, e cortar item é adaptação. Não vale no chat, onde a pessoa pode pedir para tirar uma seção.
+   - **Não medido:** nenhum dos dois rodou numa adaptação real. Os testes usam CVs fictícios. Primeiro risco: o recorte por cargo depende de achar a empresa ou o cargo numa linha do CV, e PDF com colunas pode embaralhar essa ordem. Aí o recorte erra e reverte item bom. Segundo: `adaptacoes.alertas` conta o que sobra DEPOIS da reversão, e quantos itens voltaram não fica gravado.
+3. Programathor, Remotar e Vagas.com.br como candidatas para tech remoto, nosso ponto fraco. Antes: sobreposição com `jobs` (trava 10) e `robots.txt` (restrição 3).
+
+**48. LinkedIn Jobs pela página pública de busca, sem a Serper (27/11).** Pedido do Pedro: reproduzir o jeito do ATS Resume Optimizer. Recusei a API `/jobs-guest/` (endpoint interno, restrição 2). O Pedro abriu a exceção para a página pública (restrição 3). `src/fontes/linkedin-busca.ts`, `LINKEDIN_BUSCA` em `gupy-cache.ts`, etapa nova da coleta diária entre o Greenhouse e o InfoJobs (`--sem-linkedin` desliga).
+
+Sondagem com 22 GETs anônimos. Página de busca da cidade e da busca remota:
+
+| | resultado |
+|---|---|
+| cartões por página | **60**, em todas as consultas que responderam (é o teto: o resto só pela API interna) |
+| user-agent honesto × Chrome | mesmos 60 cartões |
+| empresa no cartão | **60 de 60** em todas (pela Serper, 31% sem — achado 42) |
+| data no cartão (`datetime`, precisão de dia) | **60 de 60**, todas na janela com `f_TPR=r604800` |
+| na família de cargo, por par | Aux. Administrativo/BH 31, Enfermeiro/SP 22, Analista de Dados/SP 37, Vendedor remoto 47, Product Manager remoto 54 |
+| descrição | não vem: para o currículo adaptado, o LinkedIn segue fonte de segunda classe |
+
+- **Sem `geoId`, "Brasil" é ignorado.** `location=Brasil&f_WT=2` devolveu 60 vagas remotas, **todas dos Estados Unidos**. Com `geoId=106057199`, 60 de 60 no Brasil. A busca por cidade pelo texto ("São Paulo, SP, Brasil") veio certa. Por garantia, vaga com país confirmado fora do Brasil é cortada.
+- **O filtro remoto da página não basta para marcar a vaga como remota.** A busca remota de Vendedor trouxe "Vendedor de autos | Taguatinga" (Movida) e "Vendedor(a) - Outlet Premium Imigrantes" (Vivara). Marcada `remoto`, uma vaga dessas entra no feed de toda cidade (achado 44). Regra: o título manda quando diz o modelo; a busca remota só marca `remoto` quando o cartão não tem cidade; com cidade e título mudo, a vaga fica na cidade, com modelo desconhecido. É o erro barato: perde recall do balde remoto, que é onde o produto é mais fraco. O resumo da coleta conta quantas ficaram assim.
+- **A busca raciona mais que `/jobs/view`.** 9 GETs em ~6 min, a 20 s → 429 no nono. Depois de 5 min parado, 12 a 45 s → 429 nos 3 primeiros minutos e 7 seguidos com 200. O bloqueio dura mais de 5 min. Ficou 45 s entre consultas e uma retentativa depois de 2 min no 429. **Não está medido se 45 s aguenta as ~70 consultas de uma madrugada**: a coleta falha alto se o LinkedIn cair na maioria.
+- **A família corta bastante, porque a busca do LinkedIn é frouxa.** 29 de 60 em Aux. Administrativo, 38 de 60 em Enfermeiro. Entre os cortes, "Analista de BI" para Analista de Dados: é o recall do `familia.ts`, igual nas outras fontes.
+- **Sobreposição com a rota da Serper:** mesma `fonte` e mesma URL canônica, então a vaga achada pelas duas é UMA linha de `raw_results`. Linha da Serper ainda não classificada vira linha de `jobs` por esta rota (a "autocura" do achado 40), e o classificador pode gravar outra depois, com outra `dedup_key`. O colapso na exibição (trava 5) segura o sintoma. Não medido.
+- **Não medido:** sobreposição com Gupy e InfoJobs (trava 10), e quanto do feed muda.
+- **Correção minha:** em 26/11 eu disse que nenhuma das nossas exceções inclui user-agent de navegador. Errado: `linkedin-pagina.ts`, a leitura de `/jobs/view`, manda user-agent de Chrome desde 27/10. A busca nova manda o honesto. Trocar o de `/jobs/view` não foi medido.
 
 ---
 

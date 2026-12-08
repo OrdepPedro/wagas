@@ -18,6 +18,8 @@ import {
   normalizarCurriculo,
   verificarFidelidade,
   corrigirNomes,
+  exigirSecoes,
+  voltarAoOriginal,
   type Alerta,
   type CurriculoAdaptado,
   type VagaParaAdaptar,
@@ -182,6 +184,9 @@ export interface Adaptacao {
   alertas: Alerta[];
   /** Empresas e cargos que o modelo copiou com erro e voltaram à grafia do CV. */
   corrigidos: number;
+  /** Itens em que a IA acrescentou o que o CV não diz: voltaram à frase do CV, ou saíram (`voltarAoOriginal`). */
+  revertidos: number;
+  retirados: number;
   criadoEm: string;
   conversa: Mensagem[];
   /** 0 = a adaptação original; senão, o id da correção que gerou a versão atual. */
@@ -266,12 +271,16 @@ async function montarAdaptacao(curriculo: Curriculo, linha: LinhaDaAdaptacao): P
 
   // O que a pessoa afirmou no chat ou escreveu à mão conta como fonte (src/curriculo/corrigir.ts).
   const fonte = fonteDaVerdade(curriculo.texto, fatos);
-  const { adaptado: resultado, corrigidos } = corrigirNomes(fonte, atual);
+  const { adaptado: nomes, corrigidos } = corrigirNomes(fonte, atual);
+  // Também na leitura, como corrigirNomes: adaptação gravada antes desta regra sai corrigida.
+  const { adaptado: resultado, revertidos, retirados } = voltarAoOriginal(curriculo.texto, nomes, fatos);
   return {
     id: linha.id,
     resultado,
     alertas: verificarFidelidade(fonte, resultado),
     corrigidos,
+    revertidos,
+    retirados,
     criadoEm: linha.criado_em,
     conversa,
     versao,
@@ -399,7 +408,12 @@ export async function adaptar(
     const bruto = await provedor.julgar(montarPrompt(curriculo.texto, vaga), null);
     // O modelo copia nome próprio com letra trocada (03/11: 3 de 4 empresas).
     // O nome que vai para o PDF é o do CV, não o dele.
-    const { adaptado: resultado } = corrigirNomes(curriculo.texto, interpretarResposta(bruto));
+    const lido = interpretarResposta(bruto);
+    // Perdeu seção do CV: grava como falha (o motivo vai para `erro`), não entrega.
+    exigirSecoes(curriculo.texto, lido);
+    const { adaptado: nomes } = corrigirNomes(curriculo.texto, lido);
+    // `alertas` passa a contar o que sobrou DEPOIS de desfazer o acréscimo.
+    const { adaptado: resultado } = voltarAoOriginal(curriculo.texto, nomes);
     const alertas = verificarFidelidade(curriculo.texto, resultado);
     const { data } = await supabase
       .from('adaptacoes')
@@ -457,7 +471,9 @@ export async function corrigir(
     );
     const { resposta, curriculo: novo } = interpretarCorrecao(bruto, adaptacao.resultado);
     const fonte = fonteDaVerdade(curriculo.texto, [...adaptacao.fatos, pedido]);
-    const resultado = novo ? corrigirNomes(fonte, novo).adaptado : null;
+    const resultado = novo
+      ? voltarAoOriginal(curriculo.texto, corrigirNomes(fonte, novo).adaptado, [...adaptacao.fatos, pedido]).adaptado
+      : null;
     const { error } = await supabase.from('adaptacao_correcoes').insert({
       ...base,
       ok: true,

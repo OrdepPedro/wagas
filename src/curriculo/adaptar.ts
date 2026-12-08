@@ -11,8 +11,10 @@
  * enfatizar, cortar e reescrever com o vocabulário da vaga, sim; empresa,
  * cargo, data, número, certificação ou ferramenta que não estão no CV, nunca.
  * Um CV com experiência inventada é pior que CV nenhum — quem paga é o
- * candidato, na entrevista. O prompt pede isso e `verificarFidelidade` confere
- * o que dá para conferir sem LLM: empresas e números.
+ * candidato, na entrevista. O prompt pede isso; `verificarFidelidade` confere
+ * o que dá para conferir sem LLM (empresas, números, acréscimo);
+ * `voltarAoOriginal` desfaz o acréscimo e `exigirSecoes` recusa a adaptação
+ * que perdeu uma seção do CV.
  *
  * Zero dependência, como o resto de `src/`. Quem chama o provedor e gera o PDF
  * é o `web/`.
@@ -387,4 +389,166 @@ export function corrigirNomes(curriculo: string, adaptado: CurriculoAdaptado): {
     return { ...e, empresa: empresa ?? e.empresa, cargo: cargo ?? e.cargo };
   });
   return { adaptado: { ...adaptado, experiencias }, corrigidos };
+}
+
+/** Marcador de lista no começo da linha do CV: "•", "-", "*", "–", "▪", "·", "●". */
+const MARCADOR = /^[\s•\-*–—▪·●◦>]+/u;
+
+/**
+ * As linhas do CV como itens. Extração de PDF quebra o bullet no meio da
+ * frase, então linha que começa com minúscula é continuação da anterior.
+ */
+function linhasDoCv(curriculo: string): string[] {
+  const linhas: string[] = [];
+  for (const bruta of normalizarCurriculo(curriculo).split('\n')) {
+    const linha = bruta.replace(MARCADOR, '').trim();
+    if (linha === '') continue;
+    if (linhas.length > 0 && /^\p{Ll}/u.test(linha) && !MARCADOR.test(bruta)) {
+      linhas[linhas.length - 1] += ' ' + linha;
+    } else {
+      linhas.push(linha);
+    }
+  }
+  return linhas;
+}
+
+/**
+ * O trecho do CV de cada experiência: da linha que cita a empresa (ou o cargo)
+ * até a linha que cita a próxima. Experiência sem âncora no CV fica com o CV
+ * inteiro — aí a conferência volta a ser a de `verificarFidelidade`.
+ */
+function blocosDasExperiencias(linhas: string[], experiencias: Experiencia[]): { linhas: string[]; ancora: number }[] {
+  const chaves = linhas.map(chave);
+  const ancoras: number[] = [];
+  let cursor = 0;
+  for (const e of experiencias) {
+    const procurados = [chave(e.empresa), chave(e.cargo)].filter((c) => c !== '');
+    let achada = -1;
+    for (const procurado of procurados) {
+      achada = chaves.findIndex((c, i) => i >= cursor && c.includes(procurado));
+      if (achada >= 0) break;
+    }
+    ancoras.push(achada);
+    if (achada >= 0) cursor = achada + 1;
+  }
+  // O bloco também para no título da seção seguinte: "Ferramentas" no fim do CV
+  // não é do último cargo.
+  const titulos = linhas
+    .map((l, i) => (SECOES.some((s) => s.nome !== 'experiência' && s.titulo.test(chave(l.split(/[:|]/)[0] ?? ''))) ? i : -1))
+    .filter((i) => i >= 0);
+  const limites = [...ancoras.filter((a) => a >= 0), ...titulos].sort((a, b) => a - b);
+  return ancoras.map((inicio) => {
+    if (inicio < 0) return { linhas, ancora: -1 };
+    const fim = limites.find((a) => a > inicio) ?? linhas.length;
+    return { linhas: linhas.slice(inicio, fim), ancora: 0 };
+  });
+}
+
+/**
+ * Item com acréscimo volta a ser o item original — não fica só no aviso.
+ *
+ * Ideia tirada do ATS Resume Optimizer (achado 47), reescrita aqui sem código
+ * dele (a licença é não comercial). Duas diferenças contra `verificarFidelidade`:
+ *
+ * 1. **Corrige, não avisa.** Item com `ACRESCIMO_MINIMO` palavras que o CV não
+ *    sustenta é trocado pela linha do CV que mais se parece com ele. Sem linha
+ *    parecida (nada em comum), o item sai: o que sobra é a frase que a pessoa
+ *    escreveu, não a que a IA inventou.
+ * 2. **Confere contra o trecho DAQUELE cargo**, não contra o CV inteiro. Uma
+ *    ferramenta citada só na experiência de 2019 não pode aparecer como feita
+ *    em 2023. Sem esse recorte, levar fato de um cargo para outro passava.
+ *
+ * `fatos` é o que a pessoa disse no chat ou editou à mão (`fonteDaVerdade`):
+ * vale para qualquer cargo, porque foi ela que afirmou.
+ */
+export function voltarAoOriginal(
+  curriculo: string,
+  adaptado: CurriculoAdaptado,
+  fatos: string[] = [],
+): { adaptado: CurriculoAdaptado; revertidos: number; retirados: number } {
+  const linhas = linhasDoCv(curriculo);
+  const doFato = prefixos(fatos.join('\n'));
+  const blocos = blocosDasExperiencias(linhas, adaptado.experiencias);
+  let revertidos = 0;
+  let retirados = 0;
+
+  const experiencias = adaptado.experiencias.map((e, i) => {
+    const bloco = blocos[i]!;
+    const base = new Set([...prefixos(bloco.linhas.join('\n')), ...doFato]);
+    const candidatas = bloco.linhas.filter((_, j) => j !== bloco.ancora);
+    const usadas = new Set(e.itens.map(chave));
+    const itens: string[] = [];
+
+    for (const item of e.itens) {
+      const palavras = [...new Set(prefixos(item))];
+      const novas = palavras.filter((p) => !base.has(p));
+      if (novas.length < ACRESCIMO_MINIMO) {
+        itens.push(item);
+        continue;
+      }
+      let melhor: { linha: string; comum: number } | null = null;
+      for (const linha of candidatas) {
+        if (usadas.has(chave(linha))) continue;
+        const daLinha = new Set(prefixos(linha));
+        const comum = palavras.filter((p) => daLinha.has(p)).length;
+        if (comum > 0 && (!melhor || comum > melhor.comum)) melhor = { linha, comum };
+      }
+      if (melhor) {
+        usadas.add(chave(melhor.linha));
+        itens.push(melhor.linha);
+        revertidos++;
+      } else {
+        retirados++;
+      }
+    }
+    return { ...e, itens };
+  });
+
+  return { adaptado: { ...adaptado, experiencias }, revertidos, retirados };
+}
+
+/**
+ * Seções que, se o CV tem, a adaptação não pode perder. Cada título aceita os
+ * campos onde o modelo costuma pôr aquele conteúdo ("Cursos" vai para formação
+ * ou certificações).
+ */
+const SECOES: { nome: string; titulo: RegExp; campos: (keyof CurriculoAdaptado)[] }[] = [
+  { nome: 'experiência', titulo: /^(experiencias?( profissional| profissionais)?|historico profissional)$/, campos: ['experiencias'] },
+  { nome: 'formação', titulo: /^(formacao( academica)?|educacao|escolaridade)$/, campos: ['formacao'] },
+  { nome: 'habilidades', titulo: /^(habilidades|competencias( tecnicas)?|skills|conhecimentos|ferramentas|tecnologias)$/, campos: ['habilidades'] },
+  { nome: 'idiomas', titulo: /^(idiomas|linguas)$/, campos: ['idiomas'] },
+  { nome: 'certificações', titulo: /^certificac(ao|oes)$/, campos: ['certificacoes'] },
+  { nome: 'cursos', titulo: /^cursos( complementares| e certificacoes)?$/, campos: ['certificacoes', 'formacao'] },
+];
+
+/** Linha de título de seção: curta, sozinha ("FORMAÇÃO ACADÊMICA") ou abrindo a linha ("Formação: ..."). */
+function titulosDoCv(curriculo: string): string[] {
+  const titulos: string[] = [];
+  for (const linha of normalizarCurriculo(curriculo).split('\n')) {
+    const antesDoDoisPontos = linha.split(/[:|]/)[0] ?? '';
+    const t = chave(antesDoDoisPontos);
+    if (t !== '' && t.length <= 40) titulos.push(t);
+  }
+  return titulos;
+}
+
+/**
+ * A adaptação que perdeu uma seção inteira do CV é recusada, não entregue.
+ *
+ * Caso medido em 03/11: o modo JSON fechou as chaves e devolveu JSON válido
+ * SEM formação e SEM habilidades, e teria passado na validação. Cortar ITEM é
+ * permitido de propósito (o prompt pede 2 a 6 itens, os relevantes primeiro);
+ * perder a SEÇÃO não é adaptação, é defeito. Só vale na adaptação: no chat, a
+ * pessoa pode pedir para tirar uma seção.
+ */
+export function exigirSecoes(curriculo: string, adaptado: CurriculoAdaptado): void {
+  const titulos = titulosDoCv(curriculo);
+  for (const secao of SECOES) {
+    if (!titulos.some((t) => secao.titulo.test(t))) continue;
+    const presente = secao.campos.some((c) => {
+      const v = adaptado[c];
+      return Array.isArray(v) && v.length > 0;
+    });
+    if (!presente) throw new RespostaInvalida(`a IA descartou a seção ${secao.nome}`);
+  }
 }
