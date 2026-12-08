@@ -37,6 +37,6 @@ test('"remoto" não colide com nenhuma cidade', () => {
 });
 
 test('par fora do conjunto não vira página (sem espaço infinito para o robô)', () => {
-  assert.equal(paginaPublica('product-manager', 'sao-paulo'), null);
+  assert.equal(paginaPublica('piloto-de-aviao', 'sao-paulo'), null);
   assert.equal(paginaPublica('vendedor', 'recife'), null);
 });
