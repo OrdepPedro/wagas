@@ -1,0 +1,5 @@
+[
+  { "email": "pessoa1@exemplo.com", "entrada": "2026-12-09", "segmento": "varejo", "cidade": "Belo Horizonte" },
+  { "email": "pessoa2@exemplo.com", "entrada": "2026-12-09", "segmento": "enfermagem", "cidade": "São Paulo" },
+  { "email": "pessoa3@exemplo.com", "segmento": "administrativo", "cidade": "Rio de Janeiro" }
+]

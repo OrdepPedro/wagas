@@ -19,3 +19,6 @@ dist/
 
 # Prévias do e-mail semanal (`npm run email-semanal -- --seco`): têm o cargo e a cidade de usuários reais.
 email-previas/
+
+# Participantes do Passo 5 (`npm run passo5`): e-mail de gente real.
+passo5-participantes.json
