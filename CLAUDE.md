@@ -759,7 +759,7 @@ Cada cartão da listagem traz id, título e data com hora. Agora (`cartoesDaList
 - **Estimativa, não medida em produção:** de 252 para ~65 requisições por 6 pares, cerca de 75% a menos, ou seja, os 216 min devem cair para algo perto de 1h. A conta de "já conhecidas" foi feita no meio do dia, com a coleta da véspera; numa coleta às 04h a fração deve ser maior. O resumo da coleta diária passou a imprimir requisições, páginas abertas, cortes pelo cartão e conhecidas.
 - **Se o layout do cartão mudar,** `cartoesDaListagem` cai para os links soltos, sem título nem data, e a coleta volta a abrir tudo: mais lenta e correta.
 
-**46. Primeiras duas semanas de uso, e as contas anônimas eram 8 por visitante (25/11).** De 10 a 25/11: **119 visitantes e 235 pageviews** no Vercel Analytics, quase tudo em 10 e 11/11 (20 e 33 por dia); de 19/11 em diante, 2 a 5 por dia. 103 dos 119 sem referrer (link direto ou app de mensagem), LinkedIn 9, Facebook 5, Google e Bing 3 cada — ninguém chega por busca.
+**46. Primeiras duas semanas de uso, e as contas anônimas eram 8 por visitante (25/11).** De 10 a 25/11: **119 visitantes e 235 pageviews** no Vercel Analytics, quase tudo em 10 e 11/11 (20 e 33 por dia); de 19/11 em diante, 2 a 5 por dia. 103 dos 119 sem referrer (link direto ou app de mensagem), LinkedIn 9, Facebook 5, Google e Bing 3 cada — ninguém chegava por busca **até ali**. Em dezembro isso mudou: ver achado 49.
 
 | | linhas | pessoas |
 |---|---|---|
@@ -827,6 +827,39 @@ Sondagem com 22 GETs anônimos. Página de busca da cidade e da busca remota:
 - **Sobreposição com a rota da Serper:** mesma `fonte` e mesma URL canônica, então a vaga achada pelas duas é UMA linha de `raw_results`. Linha da Serper ainda não classificada vira linha de `jobs` por esta rota (a "autocura" do achado 40), e o classificador pode gravar outra depois, com outra `dedup_key`. O colapso na exibição (trava 5) segura o sintoma. Não medido.
 - **Não medido:** sobreposição com Gupy e InfoJobs (trava 10), e quanto do feed muda.
 - **Correção minha:** em 26/11 eu disse que nenhuma das nossas exceções inclui user-agent de navegador. Errado: `linkedin-pagina.ts`, a leitura de `/jobs/view`, manda user-agent de Chrome desde 27/10. A busca nova manda o honesto. Trocar o de `/jobs/view` não foi medido.
+
+**49. O tráfego orgânico chegou, e não converte em nada que o Passo 5 mede (26/11 a 15/12).** Vercel Web Analytics cruzado com o banco, contas do Pedro fora. O plano Hobby só guarda 31 dias: o período de 10 a 25/11 só existe no achado 46.
+
+Dos 244 visitantes que a Vercel conta, ~140 são robô:
+
+| origem | visitantes | pageviews | leitura |
+|---|---|---|---|
+| China, Singapura, Hong Kong, Holanda, sem referrer | 101 | 101 | robô (1 página por visita) |
+| EUA, celular, sem referrer | 10 | 254 | robô: 1 "visitante" com 93 páginas em 09/12, outro com 138 em 14/12 |
+| **Brasil** | **103** | **221** | público |
+
+Brasil por canal: direto 56, **Google 37, ChatGPT 12, Gemini 7**. A entrada é `/vagas-de/[cargo]/[cidade]` (198 visitantes, robôs incluídos), não a home (27). As páginas de SEO de 11/11 levaram cerca de um mês para trazer gente: de 28/11 a 08/12, 0 a 4 visitantes por dia; desde 10/12, 13 a 25 brasileiros por dia. O que entra é majoritariamente não-tech de capital (assistente administrativo, enfermeiro, técnico de enfermagem, analista de suporte, vendedor), que é o segmento forte do acervo e o recorte do Passo 5. "Visitante" da Vercel é reidentificado a cada dia, então 103 em 20 dias é teto.
+
+**Funil, pelo banco:**
+
+| etapa | desde 26/11 |
+|---|---|
+| buscaram ou clicaram | 18 (16 anônimos, 1 é o Pedro) |
+| buscas | 33, todas de 09/12 em diante; 3 vazias (Propagandista/MG 2×, Enfermeiro auditor/SP) |
+| clicaram em "ver vaga" | 11 pessoas, 45 cliques, **26 de uma pessoa só** |
+| contas novas com e-mail | **2** |
+| recebem o e-mail semanal | **0**: os 3 envios (30/11, 07/12, 15/12) foram só para o Pedro |
+| alertas extras, candidaturas no Mapa | 0 |
+| adaptações de CV | **0**. Total da vida: 3, todas na semana de 09/11 |
+
+Retorno no histórico inteiro: 24 pessoas ativas, 3 voltaram em outro dia, 1 voltou 7+ dias depois. É piso: anônimo que limpa cookie vira outra pessoa.
+
+- **O gargalo saiu da aquisição e foi para a captura de e-mail.** O Passo 5 usa o e-mail semanal como gatilho de retorno, e ele tem zero inscritos de fora. O atrito do achado 46 (perfil fica no anônimo quando a pessoa entra com e-mail) deixou de ser tolerável.
+- **O diferencial declarado não está sendo testado.** Zero adaptação de fora em cinco semanas. Antes de mexer na qualidade da adaptação, saber se o visitante de `/vagas-de/...` vê o botão; exigir conta para adaptar pode ser o bloqueio.
+- **IA já recomenda o site** (19 visitantes vindos de ChatGPT e Gemini). Depende só de as páginas seguirem abertas a robôs.
+- **Ruído no dado de busca:** "minas-gerais" gravado como cidade (é estado); "Junior" como cargo devolve 100 vagas, conferir se o feed não vira "tudo".
+- **Não decidido:** usar o tráfego orgânico como amostra do Passo 5 no lugar das dez pessoas recrutadas à mão. Muda o critério declarado; decisão do Pedro.
+- **Não medido:** consultas e impressões no Google (Search Console não foi conferido); a Vercel não diz por que termo a pessoa chegou.
 
 ---
 
@@ -967,7 +1000,7 @@ As travas de decisão saíram desta lista em 28/08 e viraram a seção "As dez t
 | 2 — Coletor | ✅ **pronto, rodando sob demanda.** Repo em github.com/OrdepPedro/wagas (privado). Sem cron: o saldo da Serper não renova e não há front-end lendo o banco ainda |
 | 3 — Classificador com harness de avaliação | ✅ **pronto e medido.** Pipeline completo com precisão 100% e recall 95% sobre 120 casos rotulados. Roda sob demanda pelo Actions |
 | 4 — Feed mínimo (Next.js + Supabase Auth) | 🔨 **no ar em www.wagas.com.br desde 06/11.** Migrations 0004–0007, `web/` com Auth por link mágico, busca de qualquer cargo pela API pública da Gupy, toggle Só Remoto, teto diário, clique em `/ir/[id]` e fila de coleta paga |
-| 5 — Teste com 10 usuários reais, com e-mail semanal como gatilho de retorno | 🔨 **redefinido em 25/11** (achado 46). Ingestão por e-mail saiu. E-mail semanal ligado: `0025` aplicada, `RESEND_KEY` criado e disparo manual testado em 25/11. Falta recrutar |
+| 5 — Teste com 10 usuários reais, com e-mail semanal como gatilho de retorno | 🔨 **redefinido em 25/11** (achado 46). Ingestão por e-mail saiu. E-mail semanal ligado: `0025` aplicada, `RESEND_KEY` criado e disparo manual testado em 25/11. Falta recrutar. Em 15/12, zero inscritos de fora no e-mail, com ~100 visitantes orgânicos em 20 dias (achado 49) |
 
 **O Passo 4 fecha com três condições, e só com elas** (trava 3, 28/08): `data_publicacao` real na maioria das linhas, zero duplicata no feed, Telegram medido. Melhoria fora dessas três é o Passo 4 não terminando nunca — o resto vai para o Passo 5.
 
